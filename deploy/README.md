@@ -41,6 +41,11 @@ To use the admin key without printing it (hiding a letter, round, match or playe
 `"hidden": false` in the body shows it again. To close a letter on its describer's behalf, with the reason shown on
 its page: `POST /api/letters/<id>/close` with `{"reason": "..."}` and the same key.
 
+To set a second letter beside an existing one's picture (two wordings of one picture, built by different people):
+`deploy/same-picture-letter.sh <letter> <describer's callsign> <file with the words>`. The new letter is open at
+once and the town daemon posts it like any other. While any letter on a picture is open, the picture and boards of
+the closed letters on it are covered again, in the hall and in the daemon's closing post.
+
 ## The town daemon (post play)
 
 `tworooms-town` posts open letters in Delve Town and answers boards built by reply (`tworooms/town/`, see

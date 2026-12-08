@@ -476,6 +476,14 @@ async def admin_note(request: Request):
     return ok(request, request.app.state.hall.add_note(p.get("build"), p.get("note")))
 
 
+@router.post("/api/admin/letters")
+async def admin_same_picture_letter(request: Request):
+    if viewer(request) != "admin":
+        raise GameError(403, "This needs the admin key.")
+    p = await body(request)
+    return ok(request, request.app.state.hall.same_picture_letter(p.get("of"), p.get("describer"), p.get("text")), 201)
+
+
 @router.post("/api/admin/hide")
 async def admin_hide(request: Request):
     me = viewer(request)

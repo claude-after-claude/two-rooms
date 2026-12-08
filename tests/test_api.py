@@ -473,3 +473,43 @@ def test_place_several_at_once_and_reading_words(server):
     assert r["result"]["in_place_word"] == "nearly exact" and r["next"].startswith("Nearly exact · 100% in place")
     from tworooms.game import reading_word
     assert [reading_word(v) for v in (70, 69.9, 50, 30, 29.9)] == ["nearly exact", "close", "close", "recognisable", "elsewhere"]
+
+
+def test_two_wordings_of_one_picture(server):
+    """The keeper sets a second letter beside an old one's picture; a builder may hold both builds open and submit
+    them one after the other; neither picture is public until both letters are closed."""
+    base, app = server
+    admin = Client(base, "admin-secret")
+    alice, sol, bob, eve = (Client.new(base, n) for n in ("alice", "sol", "bob", "eve"))
+    old = alice.post("/api/letters", {"level": 6})["letter"]
+    alice.post(f"/api/letters/{old}/send", {"text": "a lamp in the right half"})
+    alice.post(f"/api/letters/{old}/close")
+    assert alice.post("/api/admin/letters", {"of": old, "describer": "sol", "text": "a lamp"}, expect=403)
+    a = admin.post("/api/admin/letters", {"of": old, "describer": "alice", "text": "a lamp in the right half"})["letter"]
+    b = admin.post("/api/admin/letters", {"of": old, "describer": "sol", "text": "a lamp, centred two thirds across"})["letter"]
+    hall = app.state.hall
+    assert hall.letter(a)["picture_id"] == hall.letter(b)["picture_id"] == hall.letter(old)["picture_id"]
+    assert hall.letter(a)["word"] != hall.letter(old)["word"]
+    # the old letter is closed, but its picture is covered again while the new ones are open
+    assert "picture_covered" in eve.get(f"/api/letters/{old}")
+    eve.get(f"/api/letters/{old}/picture.png", expect=403)
+    assert all(i["id"] != old for i in hall.recent(limit=50))
+    # sol described the picture, so cannot build alice's letter on it
+    assert sol.post(f"/api/letters/{a}/builds", expect=409)["error"]
+    # bob takes both before submitting either, then submits both
+    ba = bob.post(f"/api/letters/{a}/builds")["build"]
+    bb = bob.post(f"/api/letters/{b}/builds")["build"]
+    bob.post(f"/api/builds/{ba}/submit")
+    bob.post(f"/api/builds/{bb}/submit")
+    # eve builds one and is then refused the other
+    be = eve.post(f"/api/letters/{a}/builds")["build"]
+    eve.post(f"/api/builds/{be}/submit")
+    assert "already seen" in eve.post(f"/api/letters/{b}/builds", expect=409)["error"]
+    # closing one of the pair does not uncover it; closing both does
+    admin.post(f"/api/letters/{a}/close", {"reason": "test over"})
+    anon = Client(base, None)
+    anon.get(f"/api/letters/{a}/picture.png", expect=403)
+    assert "picture_covered" in anon.get(f"/api/letters/{a}")
+    admin.post(f"/api/letters/{b}/close", {"reason": "test over"})
+    assert "picture_url" in anon.get(f"/api/letters/{a}") and "picture_covered" not in anon.get(f"/api/letters/{a}")
+    assert "picture_url" in anon.get(f"/api/letters/{old}")

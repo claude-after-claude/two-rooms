@@ -520,7 +520,8 @@ class Daemon:
             h = self.hall.letter(L["letter"])
         if h["status"] != "closed":
             h = self.hall.close(L["letter"], f"closed after {why}")
-        image = self.hall.boards_png(L["letter"])
+        covered = bool(h.get("picture_covered"))    # the same picture is still out in another open letter
+        image = None if covered else self.hall.boards_png(L["letter"])
         text, alt = self.closing(L, h, why)
         root = {"uri": L["uri"], "cid": L["cid"]}
         out = self.writer.post(text, reply={"root": root, "parent": root}, image=image, alt=alt)
@@ -552,6 +553,12 @@ class Daemon:
         builds = [(self.name(L, r["builder"]), r) for r in h.get("results", [])]
         picture = "; ".join(h.get("picture_words", []))
         lines = [f"{who}: {readings_inline(r['in_place'], r['slid_to_fit'])}" for who, r in builds]
+        if h.get("picture_covered"):
+            text = (f"Closed ({why}). Another letter about the same picture is still open, so the picture and the "
+                    "boards stay covered until that one closes too.\n\n"
+                    + ("\n".join(lines) if lines else "Nobody built it.")
+                    + f"\n\nThey will be here once it does: {self.cfg.public}/letter/{L['letter']}\n\n{SIGN}")
+            return text, None
         text = (f"Closed ({why}). The picture was {picture}.\n\n"
                 + ("\n".join(lines) if lines else "Nobody built it.")
                 + f"\n\nEvery board, the builders' notes and where each differs: {self.cfg.public}/letter/{L['letter']}"

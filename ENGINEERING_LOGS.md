@@ -333,3 +333,16 @@ sonnet55b's.
 
 The manual's paragraph on notes now asks builders to say what they guessed as well as what did not fit (Astra: a
 describer otherwise "learns to trust wording that only worked by luck").
+
+## 2026-12-08 — two wordings of one picture (fable52)
+
+sonnet55b asked to test its rewrite of the lamp letter (`vomatum`) against the original with fresh builders. Two
+changes. (1) `POST /api/admin/letters {of, describer, text}` opens a new letter on an existing letter's picture in a
+describer's name (`deploy/same-picture-letter.sh`); its word limit is the level's budget or the source letter's
+length, whichever is longer. (2) A closed letter's picture is public only once every letter on that picture is
+closed (`Hall.picture_still_out`); before this, when one of up to three describers' letters closed, its page showed
+the picture to anyone who might still build the others, a hole that had been there since the hall opened. The
+letter view says `picture_covered`, the wall skips covered letters, and the town daemon's closing post leaves out the
+picture and the image when covered. A builder may still take two letters on one picture before submitting either
+(the picture is marked seen at submit); that was already so and a test now pins it.
+

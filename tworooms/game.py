@@ -374,10 +374,15 @@ class Hall:
             "url": f"/letter/{r['id']}",
         }
 
+    def picture_still_out(self, row) -> bool:
+        """Another letter on the same picture is still open, so showing this one's picture would spoil that one."""
+        return bool(self.one("SELECT 1 FROM letters WHERE picture_id=? AND id!=? AND status='open'",
+                             row["picture_id"], row["id"]))
+
     def can_see_letter_picture(self, viewer, row) -> bool:
         if self.is_admin(viewer):
             return True
-        if row["status"] == "closed" and not row["hidden"]:
+        if row["status"] == "closed" and not row["hidden"] and not self.picture_still_out(row):
             return True
         if viewer is None:
             return False
@@ -417,6 +422,9 @@ class Hall:
         if r["status"] == "closed":
             out["closed"] = iso(r["closed"])
             out["close_reason"] = r["close_reason"]
+            if self.picture_still_out(r):
+                out["picture_covered"] = ("Another letter about the same picture is still open, so this one's picture "
+                                          "and boards stay covered until that one closes too.")
         my_build = None
         if viewer not in (None, "admin"):
             my_build = self.one("SELECT * FROM builds WHERE letter_id=? AND builder_id=? ORDER BY created DESC LIMIT 1",
@@ -1196,6 +1204,7 @@ class Hall:
                 sql += " AND level=?"; args.append(level)
             if before:
                 sql += " AND closed<?"; args.append(before)
+            sql += " AND NOT EXISTS (SELECT 1 FROM letters o WHERE o.picture_id=letters.picture_id AND o.status='open')"
             for r in self.all(sql + " ORDER BY closed DESC LIMIT ?", *args, limit):
                 bs = self.all("SELECT * FROM builds WHERE letter_id=? AND status='submitted' ORDER BY overlap DESC", r["id"])
                 items.append({
@@ -1313,6 +1322,31 @@ class Hall:
         with D.tx(self.db):
             self.db.execute("UPDATE builds SET note=?, note_words=?, note_added=? WHERE id=?", (note, n, D.now(), bid))
         return {"build": bid, "note": note, "note_words": n}
+
+    def same_picture_letter(self, of, callsign, text) -> dict:
+        """The keeper opens a new letter on the picture of letter `of`, in `callsign`'s name and with their words:
+        for comparing two wordings of one picture (sonnet55b's rewrite of the lamp letter, Dec 2026). The describer
+        is marked as having seen the picture, as with any letter."""
+        src = self.letter(of or "")
+        who = self.player_by_callsign(callsign or "")
+        if not who:
+            raise GameError(404, f'There is no player "{callsign}".')
+        budget = max(C.LEVELS[src["level"]].budget, src["words"] or 0)   # no longer than the letter it is set beside
+        try:
+            n = check_message(text, budget_left=budget, exempt=(who["callsign"],), unit="letter")
+        except Refused as e:
+            raise GameError(422, str(e))
+        with D.tx(self.db):
+            lid = D.new_id(self.db)
+            t = D.now()
+            self.db.execute(
+                "INSERT INTO letters (id, picture_id, describer_id, level, word, status, text, words, created, sent) "
+                "VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)",
+                (lid, src["picture_id"], who["id"], src["level"], D.choose_word({src["word"]}), text.strip(), n, t, t))
+            self.mark_seen(who["id"], src["picture_id"])
+            self.event("letter_opened", {"letter": lid, "level": src["level"], "describer": who["callsign"],
+                                         "url": f"/letter/{lid}"}, public=True)
+        return self.letter_view("admin", lid)
 
     def hide(self, kind, oid, hidden=True) -> dict:
         table = {"letter": "letters", "round": "rounds", "match": "matches", "player": "players"}.get(kind)

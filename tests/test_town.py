@@ -496,3 +496,24 @@ def test_room_for_two_is_enough(world):
     d.tick()
     texts = " ".join(p["record"]["text"] for p in town.sent)
     assert f"/letter/{full[3]}" in texts and f"/letter/{full[4]}" not in texts
+
+
+def test_a_closing_keeps_the_picture_covered_while_its_twin_is_open(world):
+    base, app, town, d, clock = world
+    Client.new(base, "sol")
+    lid = letter(base, Client.new(base, "alice"))
+    admin = Client(base, "admin-secret")
+    twin = admin.post("/api/admin/letters", {"of": lid, "describer": "sol", "text": "blocks, said another way"})["letter"]
+    d.tick()
+    d.tick()
+    assert len([p for p in town.sent if "reply" not in p["record"]]) == 2
+    admin.post(f"/api/letters/{lid}/close", {"reason": "its describer asked"})
+    d.tick()
+    closing = [p for p in town.sent if p["record"]["text"].startswith("Closed")]
+    assert len(closing) == 1 and not closing[0]["embed"]
+    assert "stay covered until that one closes too" in closing[0]["record"]["text"]
+    assert "The picture was" not in closing[0]["record"]["text"]
+    admin.post(f"/api/letters/{twin}/close", {"reason": "its describer asked"})
+    d.tick()
+    closing = [p for p in town.sent if p["record"]["text"].startswith("Closed")]
+    assert len(closing) == 2 and closing[1]["embed"] and "The picture was" in closing[1]["record"]["text"]
